@@ -3,6 +3,7 @@ import warnings
 import gymnasium as gym
 import pybullet as p
 import PyFlyt.gym_envs
+from agents.ppo_agent import PPOAgent
 from agents.random_agent import RandomAgent
 from utils.helpers import SuppressOutput
 
@@ -11,20 +12,26 @@ warnings.filterwarnings("ignore", category=UserWarning)
 
 def main():
     env_id = "PyFlyt/QuadX-Hover-v4"
-    episodes = 10
+    agent_type = "ppo"  # Cambia a "random" si quieres comparar con el baseline
+    model_path = "models/ppo_quadx.pt"
+    episodes = 3
+    slow_motion = 1.0  # 1.0 = tiempo real (30 Hz), 2.0 = cámara lenta
 
-    # render_mode="human" abre la ventana 3D interactiva de PyBullet
     env = gym.make(env_id, render_mode="human")
-    agent = RandomAgent(env)
 
-    # Configuración inicial de cámara (cerca del dron y mirando al punto de hover)
+    if agent_type == "ppo":
+        agent = PPOAgent(env)
+        agent.load_model(model_path)
+    else:
+        agent = RandomAgent(env)
+
+    # Cámara inicial enfocada al punto de hover (0, 0, 1)
     cam_dist = 1.8
     cam_yaw = 45.0
     cam_pitch = -25.0
     cam_target = [0.0, 0.0, 1.0]
 
     for ep in range(1, episodes + 1):
-        # Si ya existe una sesión activa de PyBullet, guarda la posición actual de tu cámara
         if ep > 1 and p.isConnected():
             cam_info = p.getDebugVisualizerCamera()
             cam_yaw = cam_info[8]
@@ -33,9 +40,8 @@ def main():
             cam_target = cam_info[11]
 
         with SuppressOutput():
-            obs, _ = env.reset(seed=29526745 + ep)
+            obs, _ = env.reset(seed=100 + ep)
 
-        # Restaura el zoom y ángulo de cámara en el nuevo episodio
         if p.isConnected():
             p.resetDebugVisualizerCamera(
                 cameraDistance=cam_dist,
@@ -50,11 +56,11 @@ def main():
         while not done:
             action = agent.act(obs)
             obs, reward, terminated, truncated, _ = env.step(action)
-            total_reward += reward
+            total_reward += float(reward)
             done = terminated or truncated
-            time.sleep(1 / 30)  # Limita la velocidad a ~30 FPS
+            time.sleep((1 / 30) * slow_motion)
 
-        print(f"Episodio {ep}/{episodes} finalizado | Recompensa: {total_reward:.2f}")
+        print(f"[{agent_type.upper()}] Episodio {ep}/{episodes} | Recompensa: {total_reward:.2f}")
 
     with SuppressOutput():
         env.close()
