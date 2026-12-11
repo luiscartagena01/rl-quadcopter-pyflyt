@@ -1,0 +1,24 @@
+env_id: "PyFlyt/QuadX-Hover-v4"
+algorithm: "PPO"
+device: "cpu"
+num_threads: 4
+seed: 29526745
+
+# Presupuesto de entrenamiento y evaluación
+total_timesteps: 500000
+eval_episodes: 20
+log_interval: 20000
+max_time: 900
+
+# Hiperparámetros ganadores del barrido
+lr: 0.001
+gamma: 0.99
+gae_lambda: 0.95
+clip_eps: 0.2
+ent_coef: 0.0
+vf_coef: 0.5
+max_grad_norm: 0.5
+rollout_steps: 2048
+update_epochs: 10
+batch_size: 64
+hidden_dim: 128

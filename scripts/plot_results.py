@@ -1,117 +1,113 @@
 import argparse
-import glob
-import json
 import os
+import json
 import numpy as np
 import plotly.graph_objects as go
 
 
-def get_latest_json(results_dir="results"):
-    """
-    Busca el archivo .json más reciente dentro de results/ y sus subcarpetas.
-    """
-    files = glob.glob(os.path.join(results_dir, "**", "*.json"), recursive=True)
-    if not files:
-        raise FileNotFoundError(f"No se encontraron archivos JSON en '{results_dir}'.")
-    return max(files, key=os.path.getmtime)
+COLORS = [
+    ("#636EFA", "#EF553B"),
+    ("#00CC96", "#AB63FA"),
+    ("#FFA15A", "#19D3F3"),
+    ("#FF6692", "#B6E880"),
+]
 
 
-def moving_average(values, window=5):
-    """
-    Calcula la media móvil suavizada. (más agradable a la vista)
-    """
-    if len(values) < window or window <= 1:
-        return values
-    return np.convolve(values, np.ones(window) / window, mode="valid")
+def moving_average(values, window):
+    if len(values) < window:
+        return np.array(values)
+    kernel = np.ones(window) / window
+    return np.convolve(values, kernel, mode="valid")
 
 
-def plot_experiments(json_paths, window=5, save_html=True):
-    """
-    Genera una gráfica interactiva con Plotly a partir de uno o varios JSON.
-    """
+def plot_experiments(json_paths, window=25, x_axis="time"):
     fig = go.Figure()
 
-    for path in json_paths:
+    for idx, path in enumerate(json_paths):
         with open(path, "r", encoding="utf-8") as f:
             data = json.load(f)
 
-        rewards = data["rewards"]
-        episodes = list(range(1, len(rewards) + 1))
-        mean_val = data["mean_reward"]
-        std_val = data["mean_variance"]
+        rewards = np.array(data["rewards"], dtype=float)
+        raw_color, smooth_color = COLORS[idx % len(COLORS)]
+        label_base = f"{data.get('subfolder', 'exp')} ({data.get('time_string', '')})"
+        mean_val = data.get("mean_reward", float(np.mean(rewards)))
+        std_val = data.get("std_reward", float(np.std(rewards)))
 
-        # Etiqueta limpia: subcarpeta + timestamp
-        folder = os.path.basename(os.path.dirname(path))
-        label = f"{folder} ({data['time_string']}) | μ={mean_val:.2f} ± {std_val:.2f}"
+        if x_axis == "time" and "wall_times" in data:
+            x_vals = np.array(data["wall_times"], dtype=float) / 60.0
+            x_title = "Tiempo de entrenamiento (minutos)"
+            x_unit = "min"
+        elif x_axis == "timesteps" and "timesteps" in data:
+            x_vals = np.array(data["timesteps"], dtype=float)
+            x_title = "Pasos de simulación (Timesteps)"
+            x_unit = "pasos"
+        else:
+            x_vals = np.arange(1, len(rewards) + 1)
+            x_title = "Episodio"
+            x_unit = "ep"
 
-        # Curva por episodio (semitransparente si hay suavizado)
         fig.add_trace(
             go.Scatter(
-                x=episodes,
+                x=x_vals,
                 y=rewards,
                 mode="lines+markers",
-                name=f"{label} [Episodio]",
-                opacity=0.45 if len(rewards) >= window and window > 1 else 1.0,
+                marker=dict(size=4),
+                line=dict(width=1, color=raw_color),
+                opacity=0.45,
+                name=f"{label_base} | μ={mean_val:.2f} ± {std_val:.2f} [Episodio]",
+                hovertemplate=f"%{{x:.2f}} {x_unit}<br>Recompensa: %{{y:.2f}}<extra></extra>",
             )
         )
 
-        # Curva suavizada (media móvil) si hay suficientes episodios
-        if len(rewards) >= window and window > 1:
-            smooth = moving_average(rewards, window=window)
-            smooth_x = list(range(window, len(rewards) + 1))
+        if len(rewards) >= window:
+            smooth_y = moving_average(rewards, window)
+            smooth_x = x_vals[window - 1 :]
             fig.add_trace(
                 go.Scatter(
                     x=smooth_x,
-                    y=smooth,
+                    y=smooth_y,
                     mode="lines",
-                    name=f"{label} [Media móvil ({window})]",
-                    line=dict(width=3),
+                    line=dict(width=2.5, color=smooth_color),
+                    name=f"{label_base} | μ={mean_val:.2f} ± {std_val:.2f} [Media móvil ({window})]",
+                    hovertemplate=f"%{{x:.2f}} {x_unit}<br>Media móvil: %{{y:.2f}}<extra></extra>",
                 )
             )
 
-        # Línea horizontal con la media global del experimento
         fig.add_hline(
             y=mean_val,
             line_dash="dash",
-            annotation_text=f"Media {folder}: {mean_val:.2f}",
+            line_color="#2A3F5F",
+            annotation_text=f"Media {data.get('subfolder', '')}: {mean_val:.2f}",
             annotation_position="top right",
         )
 
     fig.update_layout(
         title="Resultados de Experimentos RL - PyFlyt QuadX",
-        xaxis_title="Episodio",
+        xaxis_title=x_title,
         yaxis_title="Recompensa Total",
         template="plotly_white",
         hovermode="x unified",
+        font=dict(size=13),
     )
 
-    if save_html:
-        os.makedirs("results/plots", exist_ok=True)
-        out_html = "results/plots/latest_plot.html"
-        fig.write_html(out_html)
-        print(f"Gráfica guardada en: {out_html}")
-
+    os.makedirs("results", exist_ok=True)
+    out_html = os.path.join("results", f"comparativa_{x_axis}.html")
+    fig.write_html(out_html)
     fig.show()
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Visualizar resultados JSON de experimentos RL.")
+    parser = argparse.ArgumentParser(description="Graficar resultados de experimentos RL.")
+    parser.add_argument("files", nargs="+", help="Rutas a archivos .json de resultados.")
+    parser.add_argument("--window", type=int, default=25, help="Ventana de media móvil.")
     parser.add_argument(
-        "files",
-        nargs="*",
-        help="Rutas a archivos JSON. Si se omite, grafica el más reciente.",
-    )
-    parser.add_argument(
-        "--window",
-        type=int,
-        default=5,
-        help="Ventana de media móvil para suavizar curvas (por defecto: 5).",
+        "--x-axis",
+        choices=["time", "timesteps", "episodes"],
+        default="time",
+        help="Eje horizontal: time (minutos), timesteps (pasos) o episodes.",
     )
     args = parser.parse_args()
-
-    json_paths = args.files if args.files else [get_latest_json()]
-    print(f"Graficando: {json_paths}")
-    plot_experiments(json_paths, window=args.window)
+    plot_experiments(args.files, window=args.window, x_axis=args.x_axis)
 
 
 if __name__ == "__main__":

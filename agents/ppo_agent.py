@@ -3,8 +3,8 @@ import numpy as np
 import torch
 import torch.nn as nn
 from torch.distributions import Normal
-from tqdm import tqdm
-from utils.helpers import SuppressOutput
+from agents.base_agent import BaseAgent
+from utils.helpers import ActiveTimer, SuppressOutput
 
 
 class ActorCritic(nn.Module):
@@ -18,7 +18,7 @@ class ActorCritic(nn.Module):
             nn.Linear(hidden_dim, hidden_dim),
             nn.Tanh(),
             nn.Linear(hidden_dim, act_dim),
-            nn.Tanh(),  # Acota la salida media al rango [-1, 1] de PyFlyt
+            nn.Tanh(),
         )
         self.actor_logstd = nn.Parameter(torch.zeros(1, act_dim))
 
@@ -44,18 +44,24 @@ class ActorCritic(nn.Module):
         return action, log_prob, entropy, self.critic(obs)
 
 
-class PPOAgent:
+class PPOAgent(BaseAgent):
     """Agente PPO (Proximal Policy Optimization) para control continuo."""
 
     def __init__(self, environment, params=None):
-        self.env = environment
-        self.params = params or {}
+        super().__init__(environment, params)
 
         self.obs_dim = environment.observation_space.shape[0]
         self.act_dim = environment.action_space.shape[0]
-        self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-        # Hiperparámetros principales
+        req_device = self.params.get("device", "cpu")
+        if req_device == "auto":
+            self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        else:
+            self.device = torch.device(req_device)
+
+        if self.device.type == "cpu":
+            torch.set_num_threads(self.params.get("num_threads", 1))
+
         self.lr = self.params.get("lr", 3e-4)
         self.gamma = self.params.get("gamma", 0.99)
         self.gae_lambda = self.params.get("gae_lambda", 0.95)
@@ -66,9 +72,10 @@ class PPOAgent:
         self.ent_coef = self.params.get("ent_coef", 0.001)
         self.vf_coef = self.params.get("vf_coef", 0.5)
         self.max_grad_norm = self.params.get("max_grad_norm", 0.5)
-        hidden_dim = self.params.get("hidden_dim", 128)
+        self.log_interval = self.params.get("log_interval", 20_000)
+        self.hidden_dim = self.params.get("hidden_dim", 128)
 
-        self.policy = ActorCritic(self.obs_dim, self.act_dim, hidden_dim).to(self.device)
+        self.policy = ActorCritic(self.obs_dim, self.act_dim, self.hidden_dim).to(self.device)
         self.optimizer = torch.optim.Adam(self.policy.parameters(), lr=self.lr, eps=1e-5)
 
     @torch.no_grad()
@@ -81,19 +88,17 @@ class PPOAgent:
             action, _, _, _ = self.policy.get_action_and_value(obs_t)
         return np.clip(action.squeeze(0).cpu().numpy(), -1.0, 1.0)
 
-    def _compute_gae(self, rewards, dones, values, next_value):
-        """Calcula ventajas mediante Generalized Advantage Estimation (GAE)."""
+    def _compute_gae(self, rewards, terminateds, dones, values, next_value):
+        """Calcula ventajas GAE distinguiendo fallo terminal de límite de tiempo."""
         advantages = torch.zeros_like(rewards)
         last_gae = 0.0
         for t in reversed(range(len(rewards))):
-            if t == len(rewards) - 1:
-                next_non_terminal = 1.0 - dones[t]
-                next_val = next_value
-            else:
-                next_non_terminal = 1.0 - dones[t]
-                next_val = values[t + 1]
+            next_non_terminal = 1.0 - terminateds[t]
+            next_episode_cont = 1.0 - dones[t]
+            next_val = next_value if t == len(rewards) - 1 else values[t + 1]
+
             delta = rewards[t] + self.gamma * next_val * next_non_terminal - values[t]
-            last_gae = delta + self.gamma * self.gae_lambda * next_non_terminal * last_gae
+            last_gae = delta + self.gamma * self.gae_lambda * next_episode_cont * last_gae
             advantages[t] = last_gae
         returns = advantages + values
         return advantages, returns
@@ -127,9 +132,11 @@ class PPOAgent:
                 nn.utils.clip_grad_norm_(self.policy.parameters(), self.max_grad_norm)
                 self.optimizer.step()
 
-    def train(self, total_timesteps=200_000):
-        """Entrena el agente y devuelve la lista de recompensas por episodio."""
+    def train(self, total_timesteps=200_000, max_time=None, show_progress=True):
+        """Entrena el agente PPO y registra recompensas, pasos y tiempo activo."""
         episode_rewards = []
+        episode_timesteps = []
+        episode_times = []
         current_ep_reward = 0.0
 
         with SuppressOutput():
@@ -139,14 +146,27 @@ class PPOAgent:
         act_buf = torch.zeros((self.rollout_steps, self.act_dim), device=self.device)
         logp_buf = torch.zeros(self.rollout_steps, device=self.device)
         rew_buf = torch.zeros(self.rollout_steps, device=self.device)
+        term_buf = torch.zeros(self.rollout_steps, device=self.device)
         done_buf = torch.zeros(self.rollout_steps, device=self.device)
         val_buf = torch.zeros(self.rollout_steps, device=self.device)
 
         num_updates = max(1, total_timesteps // self.rollout_steps)
-        pbar = tqdm(range(num_updates), desc=f"PPO Train ({self.device})", ncols=95)
+        effective_steps = num_updates * self.rollout_steps
+        next_log_step = self.log_interval
+        global_step = 0
+        timer = ActiveTimer()
+        time_limit_reached = False
 
-        for _ in pbar:
+        if show_progress:
+            limit_str = f" | Límite: {max_time}s" if max_time else ""
+            print(
+                f"\r--- Entrenando PPO ({self.device}) | Pasos máx: {effective_steps:,}{limit_str} ---",
+                flush=True,
+            )
+
+        for update in range(1, num_updates + 1):
             for step in range(self.rollout_steps):
+                global_step += 1
                 obs_t = torch.as_tensor(obs, dtype=torch.float32, device=self.device)
                 obs_buf[step] = obs_t
 
@@ -160,35 +180,71 @@ class PPOAgent:
                 act_buf[step] = action_t.squeeze(0)
                 logp_buf[step] = logp_t.squeeze(0)
                 rew_buf[step] = float(reward)
+                term_buf[step] = float(terminated)
                 done_buf[step] = float(done)
                 val_buf[step] = val_t.squeeze()
 
                 current_ep_reward += float(reward)
                 obs = next_obs
+                elapsed_now = timer.tick()
 
                 if done:
                     episode_rewards.append(current_ep_reward)
+                    episode_timesteps.append(global_step)
+                    episode_times.append(round(elapsed_now, 3))
                     current_ep_reward = 0.0
                     with SuppressOutput():
                         obs, _ = self.env.reset()
+                    timer.tick()
+
+                if max_time is not None and elapsed_now >= max_time:
+                    time_limit_reached = True
+                    break
+
+            if time_limit_reached:
+                break
 
             with torch.no_grad():
                 next_obs_t = torch.as_tensor(obs, dtype=torch.float32, device=self.device).unsqueeze(0)
                 next_value = self.policy.get_value(next_obs_t).squeeze()
 
-            advantages, returns = self._compute_gae(rew_buf, done_buf, val_buf, next_value)
+            advantages, returns = self._compute_gae(rew_buf, term_buf, done_buf, val_buf, next_value)
             self._update(obs_buf, act_buf, logp_buf, advantages, returns)
+            timer.tick()
 
-            if len(episode_rewards) >= 10:
-                mean_10 = np.mean(episode_rewards[-10:])
-                pbar.set_postfix({"ep": len(episode_rewards), "rew_10": f"{mean_10:.1f}"})
+            if show_progress and (global_step >= next_log_step or update == num_updates):
+                elapsed = timer.elapsed
+                fps = global_step / max(elapsed, 1e-6)
+                rew_str = (
+                    f"{np.mean(episode_rewards[-10:]):7.1f}"
+                    if episode_rewards
+                    else "    N/A"
+                )
+                print(
+                    f"\r[PPO | {elapsed:5.1f}s | {global_step:7,d} pasos] "
+                    f"Ep: {len(episode_rewards):4d} | Rew(10): {rew_str} | {fps:5.0f} it/s",
+                    flush=True,
+                )
+                while next_log_step <= global_step:
+                    next_log_step += self.log_interval
 
-        return episode_rewards
+        if show_progress:
+            total_min = timer.elapsed / 60.0
+            print(
+                f"\r--- Entrenamiento PPO completado en {total_min:.2f} min ({global_step:,} pasos) ---",
+                flush=True,
+            )
 
-    def test(self, total_episodes=20):
+        return {
+            "rewards": episode_rewards,
+            "timesteps": episode_timesteps,
+            "wall_times": episode_times,
+        }
+
+    def test(self, total_episodes=20, show_progress=True):
         """Evalúa la política determinista aprendida durante N episodios."""
         results = []
-        for _ in tqdm(range(total_episodes), desc="PPO Eval", ncols=90):
+        for _ in range(total_episodes):
             with SuppressOutput():
                 obs, _ = self.env.reset()
             done = False
@@ -199,6 +255,13 @@ class PPOAgent:
                 ep_reward += float(reward)
                 done = terminated or truncated
             results.append(ep_reward)
+
+        if show_progress:
+            print(
+                f"\r[PPO Eval] {total_episodes} episodios | "
+                f"Media: {np.mean(results):.2f} ± {np.std(results):.2f}",
+                flush=True,
+            )
         return results
 
     def save_model(self, path="models/ppo_quadx.pt"):
@@ -210,5 +273,10 @@ class PPOAgent:
 
     def load_model(self, path="models/ppo_quadx.pt"):
         checkpoint = torch.load(path, map_location=self.device, weights_only=True)
+        saved_params = checkpoint.get("params", {})
+        saved_hidden = saved_params.get("hidden_dim", self.hidden_dim)
+        if saved_hidden != self.hidden_dim:
+            self.hidden_dim = saved_hidden
+            self.policy = ActorCritic(self.obs_dim, self.act_dim, self.hidden_dim).to(self.device)
         self.policy.load_state_dict(checkpoint["policy_state_dict"])
         self.policy.eval()

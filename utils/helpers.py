@@ -1,55 +1,43 @@
-import ctypes
-import os
-import sys
-import tempfile
+import random
+import time
+import numpy as np
 
-try:
-    _libc = ctypes.CDLL("ucrtbase")
-except OSError:
-    _libc = None
+DEFAULT_SEED = 29526745
+
+
+def set_seed(seed=DEFAULT_SEED):
+    """Fija las semillas de Python, NumPy y PyTorch para reproducibilidad."""
+    import torch
+
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(seed)
+
+
+class ActiveTimer:
+    """Temporizador de entrenamiento inmune a suspensiones del sistema operativo."""
+
+    def __init__(self, max_step_delta=5.0):
+        self.max_step_delta = max_step_delta
+        self._last = time.perf_counter()
+        self.elapsed = 0.0
+
+    def tick(self):
+        now = time.perf_counter()
+        delta = now - self._last
+        self._last = now
+        if delta > 0.0:
+            self.elapsed += min(delta, self.max_step_delta)
+        return self.elapsed
 
 
 class SuppressOutput:
-    """
-    Silencia stdout y stderr (Python y DLLs C/C++ en Windows)
-    Para enturvias la salida.
-    """
+    """Context manager seguro en Windows (PyFlyt limpia su propia salida en consola)."""
 
     def __enter__(self):
-        self._tmp = tempfile.TemporaryFile(mode="w+", encoding="utf-8")
-        self._old_stdout_fd = os.dup(1)
-        self._old_stderr_fd = os.dup(2)
-        self._old_py_stdout = sys.stdout
-        self._old_py_stderr = sys.stderr
-
-        sys.stdout.flush()
-        sys.stderr.flush()
-        if _libc is not None:
-            _libc.fflush(None)
-
-        os.dup2(self._tmp.fileno(), 1)
-        os.dup2(self._tmp.fileno(), 2)
-        if _libc is not None:
-            _libc._dup2(self._tmp.fileno(), 1)
-            _libc._dup2(self._tmp.fileno(), 2)
-
-        sys.stdout = self._tmp
-        sys.stderr = self._tmp
+        return self
 
     def __exit__(self, *args):
-        sys.stdout.flush()
-        sys.stderr.flush()
-        if _libc is not None:
-            _libc.fflush(None)
-
-        os.dup2(self._old_stdout_fd, 1)
-        os.dup2(self._old_stderr_fd, 2)
-        if _libc is not None:
-            _libc._dup2(self._old_stdout_fd, 1)
-            _libc._dup2(self._old_stderr_fd, 2)
-
-        sys.stdout = self._old_py_stdout
-        sys.stderr = self._old_py_stderr
-        os.close(self._old_stdout_fd)
-        os.close(self._old_stderr_fd)
-        self._tmp.close()
+        return False

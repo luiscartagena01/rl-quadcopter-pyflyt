@@ -1,24 +1,22 @@
 import numpy as np
-from tqdm import tqdm
+from agents.base_agent import BaseAgent
 from utils.helpers import SuppressOutput
 
 
-class RandomAgent:
+class RandomAgent(BaseAgent):
     """Agente base (baseline) que selecciona acciones aleatorias uniformes."""
 
     def __init__(self, environment, params=None):
-        self.env = environment
-        self.params = params or {}
+        super().__init__(environment, params)
 
-    def act(self, obs):
+    def act(self, obs, deterministic=True):
         """Selecciona una acción aleatoria."""
         return self.env.action_space.sample()
 
-    def test(self, total_episodes=10):
+    def test(self, total_episodes=10, show_progress=True):
         """Evalúa el agente aleatorio durante N episodios y devuelve las recompensas."""
         results = []
-
-        for _ in tqdm(range(total_episodes), desc="Random Agent Test", ncols=90):
+        for _ in range(total_episodes):
             with SuppressOutput():
                 obs, _ = self.env.reset()
 
@@ -33,4 +31,10 @@ class RandomAgent:
 
             results.append(float(episode_reward))
 
+        if show_progress:
+            print(
+                f"\r[Random Eval] {total_episodes} episodios | "
+                f"Media: {np.mean(results):.2f} ± {np.std(results):.2f}",
+                flush=True,
+            )
         return results
