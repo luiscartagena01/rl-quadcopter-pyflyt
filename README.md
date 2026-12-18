@@ -64,4 +64,5 @@ rl-quadcopter-pyflyt/
 │   ├── helpers.py                  # Semillas (DEFAULT_SEED=29526745) y ActiveTimer
 │   └── logger.py                   # Guardado de resultados en JSON
 ├── requirements.txt                # Versiones exactas de dependencias
+├── COMANDOS.txt                    # Comandos útiles
 └── README.md
