@@ -1,0 +1,53 @@
+- Entrenar entorno Hover (levitar sobre [0,0,1])
+python -m scripts.train --config configs/ppo_hover.yaml
+python -m scripts.train --config configs/sac_hover.yaml
+
+- Entrenar entorno Waypoints (pasar por 4 puntos aleatorios)
+python -m scripts.train --config configs/ppo_waypoints.yaml
+python -m scripts.train --config configs/sac_waypoints.yaml
+
+- Visualizar Hover
+python -m scripts.watch_agent --agent ppo --env PyFlyt/QuadX-Hover-v4 --episodes 3 --telemetry
+python -m scripts.watch_agent --agent sac --env PyFlyt/QuadX-Hover-v4 --episodes 3 --telemetry
+python -m scripts.watch_agent --agent random --env PyFlyt/QuadX-Hover-v4 --episodes 2
+
+- Visualizar Waypoints
+python -m scripts.watch_agent --agent ppo --model models/ppo_waypoints.pt --env PyFlyt/QuadX-Waypoints-v4 --episodes 3 --telemetry
+python -m scripts.watch_agent --agent sac --model models/sac_waypoints.pt --env PyFlyt/QuadX-Waypoints-v4 --episodes 3 --telemetry
+
+- Visualizar camara lenta
+python -m scripts.watch_agent --agent ppo --model models/ppo_waypoints.pt --env PyFlyt/QuadX-Waypoints-v4 --episodes 2 --slow 2.0 --telemetry
+
+- Benchmark Hover
+python -m scripts.benchmark --env PyFlyt/QuadX-Hover-v4 --episodes 30
+
+- Benchmark en Waypoints
+python -m scripts.benchmark --env PyFlyt/QuadX-Waypoints-v4 --ppo-model models/ppo_waypoints.pt --sac-model models/sac_waypoints.pt --episodes 30
+
+- Comparar PPO vs SAC por tiempo real de entrenamiento
+python -m scripts.plot_results results/ppo_train/ARCHIVO_PPO.json results/sac_train/ARCHIVO_SAC.json --x-axis time --window 25
+
+- Comparar por pasos de simulación o episodio
+python -m scripts.plot_results results/ppo_train/ARCHIVO_PPO.json results/sac_train/ARCHIVO_SAC.json --x-axis timesteps --window 25
+python -m scripts.plot_results results/ppo_train/ARCHIVO_PPO.json --x-axis episodes --window 15
+
+- Barrido paralelo en CPU (ajustar --workers segun nucleos)
+python -m scripts.sweep_ppo --workers 4 --steps 200000
+python -m scripts.sweep_sac --workers 4 --steps 150000
+
+- Generar curvas + mapa de calor del barrido mas reciente
+python -m scripts.plot_sweep
+
+============ REPRODUCIR EXPERIMENTOS =========================
+
+- Entrenamiento de los modelos finales (semilla fija 29526745)
+python scripts/train.py --config configs/ppo_hover_best.yaml
+python scripts/train.py --config configs/sac_hover_best.yaml
+python scripts/train.py --config configs/ppo_waypoints.yaml
+python scripts/train.py --config configs/sac_waypoints.yaml
+
+- Evaluación determinista oficial (30 episodios/entorno)
+python scripts/benchmark.py
+
+- Registro y gráficas de trayectorias 3D
+python scripts/plot_trajectories.py

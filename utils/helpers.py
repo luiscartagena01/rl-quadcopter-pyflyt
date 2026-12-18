@@ -31,13 +31,3 @@ class ActiveTimer:
         if delta > 0.0:
             self.elapsed += min(delta, self.max_step_delta)
         return self.elapsed
-
-
-class SuppressOutput:
-    """Context manager seguro en Windows (PyFlyt limpia su propia salida en consola)."""
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *args):
-        return False

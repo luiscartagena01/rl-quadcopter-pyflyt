@@ -1,0 +1,38 @@
+[
+  {
+    "agent": "Random",
+    "episodes": 30,
+    "reward_mean": -86.63414944946291,
+    "reward_std": 7.133552202344774,
+    "success_rate": 0.0,
+    "rmse_cm_mean": 91.6823008681285,
+    "rmse_cm_std": 5.875753661359027,
+    "smoothness_mean": 4.124810585229038,
+    "smoothness_std": 0.30344000102955904,
+    "effort_mean": 3.0464538687205898
+  },
+  {
+    "agent": "PPO",
+    "episodes": 30,
+    "reward_mean": 986.5656719696015,
+    "reward_std": 20.14842047257562,
+    "success_rate": 100.0,
+    "rmse_cm_mean": 12.852898522151374,
+    "rmse_cm_std": 1.6533633161215826,
+    "smoothness_mean": 1.7025348963415685,
+    "smoothness_std": 0.03797617530948203,
+    "effort_mean": 1.230757564440938
+  },
+  {
+    "agent": "SAC",
+    "episodes": 30,
+    "reward_mean": 1036.658865510889,
+    "reward_std": 1.0906432296414732,
+    "success_rate": 100.0,
+    "rmse_cm_mean": 10.191965380431684,
+    "rmse_cm_std": 0.08468689580786526,
+    "smoothness_mean": 0.6123689859144001,
+    "smoothness_std": 0.018694703069010457,
+    "effort_mean": 0.4448405997583621
+  }
+]

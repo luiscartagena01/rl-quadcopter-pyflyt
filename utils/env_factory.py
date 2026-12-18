@@ -35,9 +35,9 @@ class FlattenWaypointsWrapper(gym.ObservationWrapper):
         return np.concatenate([att, padded_deltas.ravel()]).astype(np.float32)
 
 
-def make_env(env_id, render_mode=None, seed=None, max_targets=None):
+def make_env(env_id, render_mode=None, seed=None, max_targets=None, **kwargs):
     """Crea un entorno PyFlyt y aplana observaciones Dict si es necesario."""
-    env = gym.make(env_id, render_mode=render_mode)
+    env = gym.make(env_id, render_mode=render_mode, **kwargs)
     if isinstance(env.observation_space, gym.spaces.Dict):
         env = FlattenWaypointsWrapper(env, max_targets=max_targets)
 

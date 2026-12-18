@@ -1,0 +1,17 @@
+env_id: PyFlyt/QuadX-Hover-v4
+algorithm: PPO
+device: cpu
+num_threads: 1
+total_timesteps: 200000
+eval_episodes: 20
+gamma: 0.99
+gae_lambda: 0.95
+rollout_steps: 2048
+update_epochs: 10
+batch_size: 64
+hidden_dim: 128
+seed: 29526745
+lr: 0.001
+clip_eps: 0.1
+ent_coef: 0.005
+model_path: models/ppo_quadx.pt

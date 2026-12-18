@@ -5,7 +5,7 @@ import yaml
 from agents.ppo_agent import PPOAgent
 from agents.sac_agent import SACAgent
 from utils.env_factory import make_env
-from utils.helpers import DEFAULT_SEED, SuppressOutput, set_seed
+from utils.helpers import DEFAULT_SEED, set_seed
 from utils.logger import save_results
 
 warnings.filterwarnings("ignore", category=UserWarning)
@@ -26,12 +26,12 @@ def main():
     parser.add_argument(
         "--config",
         required=True,
-        help="Ruta al archivo YAML (ej. configs/ppo_hover.yaml o configs/sac_hover.yaml).",
+        help="Ruta al archivo YAML (ej. configs/ppo_hover.yaml).",
     )
     parser.add_argument(
         "--output",
         default=None,
-        help="Ruta opcional para el modelo .pt (por defecto: models/<algo>_quadx.pt).",
+        help="Ruta opcional para el modelo .pt (por defecto usa model_path del YAML).",
     )
     args = parser.parse_args()
 
@@ -42,13 +42,17 @@ def main():
 
     seed = params.get("seed", DEFAULT_SEED)
     params["seed"] = seed
-    output_path = args.output or os.path.join("models", f"{algo.lower()}_quadx.pt")
+    output_path = (
+        args.output
+        or params.get("model_path")
+        or os.path.join("models", f"{algo.lower()}_quadx.pt")
+    )
+    env_kwargs = params.get("env_kwargs") or {}
     set_seed(seed)
 
-    with SuppressOutput():
-        env = make_env(params["env_id"], render_mode=None, seed=seed)
-
+    env = make_env(params["env_id"], render_mode=None, seed=seed, **env_kwargs)
     agent = AGENT_REGISTRY[algo](env, params=params)
+
     try:
         train_data = agent.train(
             total_timesteps=params["total_timesteps"],
@@ -57,17 +61,14 @@ def main():
     except KeyboardInterrupt:
         print("\nEntrenamiento cancelado manualmente.")
         try:
-            with SuppressOutput():
-                env.close()
+            env.close()
         except Exception:
             pass
         return
 
     agent.save_model(output_path)
     eval_rewards = agent.test(total_episodes=params.get("eval_episodes", 20))
-
-    with SuppressOutput():
-        env.close()
+    env.close()
 
     algo_tag = algo.lower()
     save_results(train_data, params, subfolder=f"{algo_tag}_train")

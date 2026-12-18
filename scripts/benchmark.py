@@ -10,11 +10,11 @@ from agents.ppo_agent import PPOAgent
 from agents.random_agent import RandomAgent
 from agents.sac_agent import SACAgent
 from utils.env_factory import make_env
-from utils.helpers import DEFAULT_SEED, SuppressOutput, set_seed
+from utils.helpers import DEFAULT_SEED, set_seed
 
 warnings.filterwarnings("ignore", category=UserWarning)
 
-TARGET_POS = np.array([0.0, 0.0, 1.0], dtype=np.float64)
+DEFAULT_TARGET = np.array([0.0, 0.0, 1.0], dtype=np.float64)
 
 
 def get_drone_position(env, obs):
@@ -25,21 +25,34 @@ def get_drone_position(env, obs):
         return np.asarray(obs[9:12], dtype=np.float64)
 
 
+def get_active_target(env):
+    """Devuelve la coordenada del objetivo activo en Hover o Waypoints."""
+    unwrapped = env.unwrapped
+    if hasattr(unwrapped, "waypoints") and len(getattr(unwrapped.waypoints, "targets", [])) > 0:
+        return np.asarray(unwrapped.waypoints.targets[0], dtype=np.float64)
+    if hasattr(unwrapped, "target"):
+        return np.asarray(unwrapped.target, dtype=np.float64)
+    return DEFAULT_TARGET
+
+
 def evaluate_agent(name, agent, env_id, n_episodes, seed):
     set_seed(seed)
-    with SuppressOutput():
-        env = make_env(env_id, render_mode=None, seed=seed)
+    env = make_env(env_id, render_mode=None, seed=seed)
 
+    is_waypoints = hasattr(env.unwrapped, "waypoints")
     ep_rewards = []
     ep_rmse_cm = []
     ep_smoothness = []
     ep_effort = []
+    ep_wp_ratio = []
     successes = 0
 
     for ep in range(n_episodes):
-        with SuppressOutput():
-            obs, _ = env.reset(seed=seed + ep)
+        obs, _ = env.reset(seed=seed + ep)
 
+        initial_targets = (
+            len(env.unwrapped.waypoints.targets) if is_waypoints else 1
+        )
         done = False
         total_rew = 0.0
         sq_errors = []
@@ -49,12 +62,13 @@ def evaluate_agent(name, agent, env_id, n_episodes, seed):
         crashed = False
 
         while not done:
+            target = get_active_target(env)
             action = agent.act(obs, deterministic=True)
             obs, reward, terminated, truncated, _ = env.step(action)
             total_rew += float(reward)
 
             pos = get_drone_position(env, obs)
-            sq_errors.append(float(np.sum((pos - TARGET_POS) ** 2)))
+            sq_errors.append(float(np.sum((pos - target) ** 2)))
             action_norms.append(float(np.linalg.norm(action)))
 
             if prev_action is not None:
@@ -65,16 +79,23 @@ def evaluate_agent(name, agent, env_id, n_episodes, seed):
                 crashed = True
             done = terminated or truncated
 
-        if not crashed:
-            successes += 1
+        if is_waypoints:
+            remaining = len(env.unwrapped.waypoints.targets)
+            reached = max(0, initial_targets - remaining)
+            ep_wp_ratio.append(100.0 * reached / max(1, initial_targets))
+            if remaining == 0 and not crashed:
+                successes += 1
+        else:
+            ep_wp_ratio.append(0.0 if crashed else 100.0)
+            if not crashed:
+                successes += 1
 
         ep_rewards.append(total_rew)
         ep_rmse_cm.append(float(np.sqrt(np.mean(sq_errors)) * 100.0))
         ep_smoothness.append(float(np.mean(action_deltas)) if action_deltas else 0.0)
         ep_effort.append(float(np.mean(action_norms)))
 
-    with SuppressOutput():
-        env.close()
+    env.close()
 
     return {
         "agent": name,
@@ -82,25 +103,28 @@ def evaluate_agent(name, agent, env_id, n_episodes, seed):
         "reward_mean": float(np.mean(ep_rewards)),
         "reward_std": float(np.std(ep_rewards)),
         "success_rate": float(100.0 * successes / n_episodes),
+        "waypoints_pct": float(np.mean(ep_wp_ratio)),
         "rmse_cm_mean": float(np.mean(ep_rmse_cm)),
         "rmse_cm_std": float(np.std(ep_rmse_cm)),
         "smoothness_mean": float(np.mean(ep_smoothness)),
         "smoothness_std": float(np.std(ep_smoothness)),
         "effort_mean": float(np.mean(ep_effort)),
+        "effort_std": float(np.std(ep_effort)),
     }
 
 
-def save_benchmark_plot(metrics_list, out_html):
+def save_benchmark_plot(metrics_list, env_id, out_html):
     agents = [m["agent"] for m in metrics_list]
     colors = ["#95A5A6", "#EF553B", "#00CC96"][: len(agents)]
+    short_env = env_id.split("/")[-1]
 
     fig = make_subplots(
         rows=2,
         cols=2,
         subplot_titles=(
             "Recompensa Media (mayor es mejor)",
-            "Tasa de Éxito sin Colisión (%)",
-            "Error Posición RMSE en cm (menor es mejor)",
+            "Tasa de Éxito Completo (%)",
+            "Distancia Media al Objetivo RMSE en cm (menor es mejor)",
             "Suavidad de Actuación ||Δa|| (menor es mejor)",
         ),
     )
@@ -161,7 +185,7 @@ def save_benchmark_plot(metrics_list, out_html):
     )
 
     fig.update_layout(
-        title="Benchmark Físico Comparativo — PyFlyt QuadX-Hover-v4",
+        title=f"Benchmark Físico Comparativo — {short_env}",
         template="plotly_white",
         height=680,
         font=dict(size=12),
@@ -178,9 +202,7 @@ def main():
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED, help="Semilla de evaluación.")
     args = parser.parse_args()
 
-    with SuppressOutput():
-        dummy_env = make_env(args.env, render_mode=None, seed=args.seed)
-
+    dummy_env = make_env(args.env, render_mode=None, seed=args.seed)
     candidates = [("Random", RandomAgent(dummy_env))]
 
     if os.path.exists(args.ppo_model):
@@ -193,18 +215,17 @@ def main():
         sac.load_model(args.sac_model)
         candidates.append(("SAC", sac))
 
-    with SuppressOutput():
-        dummy_env.close()
+    dummy_env.close()
 
     all_metrics = []
     for name, agent in candidates:
         res = evaluate_agent(name, agent, args.env, args.episodes, args.seed)
         all_metrics.append(res)
 
-    print(f"\n=== BENCHMARK FÍSICO ({args.episodes} episodios | Seed: {args.seed}) ===")
+    print(f"\n=== BENCHMARK FÍSICO ({args.env} | {args.episodes} ep. | Seed: {args.seed}) ===")
     print(
-        f"{'Agente':<10} | {'Recompensa':<18} | {'Éxito':<7} | "
-        f"{'RMSE Pos (cm)':<16} | {'Suavidad ||Δa||':<16} | {'Esfuerzo ||a||':<14}"
+        f"{'Agente':<10} | {'Recompensa':<18} | {'Éxito':<7} | {'WPs (%)':<8} | "
+        f"{'RMSE Pos (cm)':<16} | {'Suavidad ||Δa||':<16}"
     )
     print("-" * 92)
     for m in all_metrics:
@@ -213,7 +234,7 @@ def main():
         smooth_str = f"{m['smoothness_mean']:6.4f} ± {m['smoothness_std']:5.4f}"
         print(
             f"{m['agent']:<10} | {rew_str:<18} | {m['success_rate']:5.1f}%  | "
-            f"{rmse_str:<16} | {smooth_str:<16} | {m['effort_mean']:6.4f}"
+            f"{m['waypoints_pct']:5.1f}%   | {rmse_str:<16} | {smooth_str:<16}"
         )
 
     out_dir = os.path.join("results", "benchmark")
@@ -225,7 +246,7 @@ def main():
     with open(json_path, "w", encoding="utf-8") as f:
         json.dump(all_metrics, f, indent=2)
 
-    save_benchmark_plot(all_metrics, html_path)
+    save_benchmark_plot(all_metrics, args.env, html_path)
     print(f"\nResultados guardados en: {json_path}")
     print(f"Gráfica guardada en   : {html_path}")
 

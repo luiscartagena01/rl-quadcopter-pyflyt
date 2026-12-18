@@ -5,7 +5,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 from torch.distributions import Normal
 from agents.base_agent import BaseAgent
-from utils.helpers import ActiveTimer, SuppressOutput
+from utils.helpers import ActiveTimer
 
 LOG_STD_MIN = -20
 LOG_STD_MAX = 2
@@ -119,7 +119,7 @@ class SACAgent(BaseAgent):
             self.device = torch.device(req_device)
 
         if self.device.type == "cpu":
-            torch.set_num_threads(self.params.get("num_threads", 4))
+            torch.set_num_threads(self.params.get("num_threads", 1))
 
         self.lr = self.params.get("lr", 3e-4)
         self.gamma = self.params.get("gamma", 0.99)
@@ -211,8 +211,7 @@ class SACAgent(BaseAgent):
         episode_times = []
         current_ep_reward = 0.0
 
-        with SuppressOutput():
-            obs, _ = self.env.reset()
+        obs, _ = self.env.reset()
 
         timer = ActiveTimer()
         final_step = 0
@@ -250,8 +249,7 @@ class SACAgent(BaseAgent):
                 episode_timesteps.append(step)
                 episode_times.append(round(elapsed_now, 3))
                 current_ep_reward = 0.0
-                with SuppressOutput():
-                    obs, _ = self.env.reset()
+                obs, _ = self.env.reset()
                 timer.tick()
 
             if show_progress and (step % self.log_interval == 0 or step == total_timesteps):
@@ -289,8 +287,7 @@ class SACAgent(BaseAgent):
         """Evalúa la política determinista aprendida durante N episodios."""
         results = []
         for _ in range(total_episodes):
-            with SuppressOutput():
-                obs, _ = self.env.reset()
+            obs, _ = self.env.reset()
             done = False
             ep_reward = 0.0
             while not done:
@@ -309,7 +306,9 @@ class SACAgent(BaseAgent):
         return results
 
     def save_model(self, path="models/sac_quadx.pt"):
-        os.makedirs(os.path.dirname(path), exist_ok=True)
+        out_dir = os.path.dirname(path)
+        if out_dir:
+            os.makedirs(out_dir, exist_ok=True)
         torch.save(
             {
                 "actor_state_dict": self.actor.state_dict(),

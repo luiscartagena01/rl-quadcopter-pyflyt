@@ -4,7 +4,7 @@ import torch
 import torch.nn as nn
 from torch.distributions import Normal
 from agents.base_agent import BaseAgent
-from utils.helpers import ActiveTimer, SuppressOutput
+from utils.helpers import ActiveTimer
 
 
 class ActorCritic(nn.Module):
@@ -139,8 +139,7 @@ class PPOAgent(BaseAgent):
         episode_times = []
         current_ep_reward = 0.0
 
-        with SuppressOutput():
-            obs, _ = self.env.reset()
+        obs, _ = self.env.reset()
 
         obs_buf = torch.zeros((self.rollout_steps, self.obs_dim), device=self.device)
         act_buf = torch.zeros((self.rollout_steps, self.act_dim), device=self.device)
@@ -193,8 +192,7 @@ class PPOAgent(BaseAgent):
                     episode_timesteps.append(global_step)
                     episode_times.append(round(elapsed_now, 3))
                     current_ep_reward = 0.0
-                    with SuppressOutput():
-                        obs, _ = self.env.reset()
+                    obs, _ = self.env.reset()
                     timer.tick()
 
                 if max_time is not None and elapsed_now >= max_time:
@@ -245,8 +243,7 @@ class PPOAgent(BaseAgent):
         """Evalúa la política determinista aprendida durante N episodios."""
         results = []
         for _ in range(total_episodes):
-            with SuppressOutput():
-                obs, _ = self.env.reset()
+            obs, _ = self.env.reset()
             done = False
             ep_reward = 0.0
             while not done:
@@ -265,7 +262,9 @@ class PPOAgent(BaseAgent):
         return results
 
     def save_model(self, path="models/ppo_quadx.pt"):
-        os.makedirs(os.path.dirname(path), exist_ok=True)
+        out_dir = os.path.dirname(path)
+        if out_dir:
+            os.makedirs(out_dir, exist_ok=True)
         torch.save(
             {"policy_state_dict": self.policy.state_dict(), "params": self.params},
             path,

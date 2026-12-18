@@ -1,0 +1,23 @@
+env_id: "PyFlyt/QuadX-Waypoints-v4"
+algorithm: "PPO"
+model_path: "models/ppo_waypoints.pt"
+device: "cpu"
+num_threads: 1
+seed: 29526745
+
+total_timesteps: 3000000
+eval_episodes: 10
+log_interval: 122880
+max_time: 10800
+
+lr: 0.0003
+gamma: 0.995
+gae_lambda: 0.95
+clip_eps: 0.2
+ent_coef: 0.001
+vf_coef: 0.5
+max_grad_norm: 0.5
+rollout_steps: 4096
+update_epochs: 8
+batch_size: 256
+hidden_dim: 256

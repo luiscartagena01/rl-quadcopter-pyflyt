@@ -1,0 +1,22 @@
+env_id: "PyFlyt/QuadX-Waypoints-v4"
+algorithm: "SAC"
+model_path: "models/sac_waypoints.pt"
+device: "cpu"
+num_threads: 1
+seed: 29526745
+
+total_timesteps: 3000000
+eval_episodes: 10
+log_interval: 50000
+max_time: 10800
+
+lr: 0.0003
+gamma: 0.995
+tau: 0.005
+buffer_size: 350000
+batch_size: 128
+learning_starts: 15000
+train_freq: 3
+gradient_steps: 1
+max_grad_norm: 1.0
+hidden_dim: 256

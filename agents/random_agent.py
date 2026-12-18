@@ -1,6 +1,5 @@
 import numpy as np
 from agents.base_agent import BaseAgent
-from utils.helpers import SuppressOutput
 
 
 class RandomAgent(BaseAgent):
@@ -17,8 +16,7 @@ class RandomAgent(BaseAgent):
         """Evalúa el agente aleatorio durante N episodios y devuelve las recompensas."""
         results = []
         for _ in range(total_episodes):
-            with SuppressOutput():
-                obs, _ = self.env.reset()
+            obs, _ = self.env.reset()
 
             done = False
             episode_reward = 0.0

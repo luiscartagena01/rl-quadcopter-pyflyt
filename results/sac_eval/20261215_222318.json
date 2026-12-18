@@ -1,0 +1,41 @@
+{
+  "time_string": "20261215_222318",
+  "subfolder": "sac_eval",
+  "params": {
+    "env_id": "PyFlyt/QuadX-Waypoints-v4",
+    "algorithm": "SAC",
+    "model_path": "models/sac_waypoints_v3.pt",
+    "device": "cpu",
+    "num_threads": 1,
+    "seed": 29526745,
+    "total_timesteps": 3000000,
+    "eval_episodes": 10,
+    "log_interval": 50000,
+    "max_time": 10800,
+    "lr": 0.0003,
+    "gamma": 0.995,
+    "tau": 0.005,
+    "buffer_size": 350000,
+    "batch_size": 128,
+    "learning_starts": 15000,
+    "train_freq": 3,
+    "gradient_steps": 1,
+    "max_grad_norm": 1.0,
+    "hidden_dim": 256
+  },
+  "n_episodes": 10,
+  "rewards": [
+    113.97571539643779,
+    202.18584352631652,
+    292.8643351704723,
+    466.03033856549837,
+    183.6818134592869,
+    268.39409783930904,
+    435.71666705213113,
+    91.3404517620128,
+    180.2261198716182,
+    409.40633368812934
+  ],
+  "mean_reward": 264.38217163312123,
+  "std_reward": 127.24210792821371
+}
