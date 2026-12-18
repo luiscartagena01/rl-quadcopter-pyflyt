@@ -66,3 +66,17 @@ rl-quadcopter-pyflyt/
 ├── requirements.txt                # Versiones exactas de dependencias
 ├── COMANDOS.txt                    # Comandos útiles
 └── README.md
+
+============ REPRODUCIR EXPERIMENTOS =========================
+
+- Entrenamiento de los modelos finales (semilla fija 29526745)
+python scripts/train.py --config configs/ppo_hover_best.yaml
+python scripts/train.py --config configs/sac_hover_best.yaml
+python scripts/train.py --config configs/ppo_waypoints.yaml
+python scripts/train.py --config configs/sac_waypoints.yaml
+
+- Evaluación determinista oficial (30 episodios/entorno)
+python scripts/benchmark.py
+
+- Registro y gráficas de trayectorias 3D
+python scripts/plot_trajectories.py
